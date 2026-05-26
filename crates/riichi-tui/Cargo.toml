@@ -1,0 +1,18 @@
+[package]
+name = "riichi-tui"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "riichi"
+path = "src/main.rs"
+
+[dependencies]
+riichi-core = { workspace = true }
+riichi-ai = { workspace = true }
+ratatui = { workspace = true }
+crossterm = { workspace = true }
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }

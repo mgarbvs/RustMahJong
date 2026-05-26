@@ -1,0 +1,10 @@
+[package]
+name = "riichi-ai"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+riichi-core = { workspace = true }
+rand = { workspace = true }
+rand_chacha = { workspace = true }
