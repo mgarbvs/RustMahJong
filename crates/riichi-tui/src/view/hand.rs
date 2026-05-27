@@ -7,19 +7,53 @@ use ratatui::{
 };
 use riichi_core::{
     meld::{MeldKind, Seat},
-    tile::{Tile, TileKind, NUM_TILE_KINDS},
+    tile::{Suit, Tile, TileKind, NUM_TILE_KINDS},
 };
+
+const TILE_BG: Color = Color::Rgb(242, 232, 210);
 
 fn suit_color(kind: TileKind) -> Color {
     match kind.index() {
-        0..=8   => Color::Red,
-        9..=17  => Color::Cyan,
-        18..=26 => Color::Green,
-        27..=30 => Color::Yellow,
-        31      => Color::White,   // haku
-        32      => Color::Green,   // hatsu
-        33      => Color::Red,     // chun
-        _       => Color::White,
+        0..=8   => Color::Rgb(185, 28, 54),   // man  — deep crimson
+        9..=17  => Color::Rgb(0, 110, 125),   // pin  — deep teal
+        18..=26 => Color::Rgb(22, 100, 32),   // sou  — forest green
+        27..=30 => Color::Rgb(135, 85, 0),    // wind — dark amber
+        31      => Color::Rgb(75, 68, 60),    // haku — warm dark gray
+        32      => Color::Rgb(22, 100, 32),   // hatsu
+        33      => Color::Rgb(185, 28, 54),   // chun
+        _       => Color::Rgb(75, 68, 60),
+    }
+}
+
+fn suit_char(kind: TileKind) -> &'static str {
+    match kind.index() {
+        0..=8   => "萬",
+        9..=17  => "筒",
+        18..=26 => "索",
+        _       => unreachable!(),
+    }
+}
+
+fn suit_symbol(kind: TileKind) -> char {
+    match kind.suit() {
+        Suit::Pin => '●',
+        Suit::Sou => '║',
+        _ => ' ',
+    }
+}
+
+fn symbol_grid(n: u8) -> [[bool; 3]; 3] {
+    match n {
+        1 => [[false,false,false],[false,true, false],[false,false,false]],
+        2 => [[false,true, false],[false,false,false],[false,true, false]],
+        3 => [[true, false,false],[false,true, false],[false,false,true ]],
+        4 => [[true, false,true ],[false,false,false],[true, false,true ]],
+        5 => [[true, false,true ],[false,true, false],[true, false,true ]],
+        6 => [[true, false,true ],[true, false,true ],[true, false,true ]],
+        7 => [[true, true, true ],[true, false,true ],[true, false,true ]],
+        8 => [[true, true, true ],[true, false,true ],[true, true, true ]],
+        9 => [[true, true, true ],[true, true, true ],[true, true, true ]],
+        _ => [[false,false,false],[false,false,false],[false,false,false]],
     }
 }
 
@@ -120,62 +154,75 @@ pub fn render_south(f: &mut Frame, app: &App, area: Rect) {
     }
     let cursor = app.selected_hand_index.min(tiles.len().saturating_sub(1));
 
-    // Render tiles as 7-wide × 5-tall boxes with thick borders, CJK characters,
-    // and suit-based colors. Layout per tile (7 terminal columns):
+    // Tiles are 9-wide × 7-tall boxes. Layout per tile (9 terminal columns):
     //
-    //   ┏━━━━━┓
-    //   ┃     ┃
-    //   ┃ 一   ┃   <- CJK numeral (2-wide) + padding; blank in ASCII mode
-    //   ┃ 1m  ┃   <- space + 2-char ASCII label + padding
-    //   ┗━━━━━┛
-    //      1       <- key hint (3+1+3 = 7 cols)
-    //
-    // Suit color is the base style; cursor=REVERSED, aka=BOLD, drawn=UNDERLINED.
-    // The drawn tile gets a 2-space gap before it for visual separation.
-    let mut row0: Vec<Span> = Vec::new(); // top border
-    let mut row1: Vec<Span> = Vec::new(); // top spacer
-    let mut row2: Vec<Span> = Vec::new(); // CJK char (or spacer in ASCII mode)
-    let mut row3: Vec<Span> = Vec::new(); // ASCII label
-    let mut row4: Vec<Span> = Vec::new(); // bottom border
-    let mut row5: Vec<Span> = Vec::new(); // key hint
+    //   ┏━━━━━━━┓
+    //   ┃       ┃   row_a: spacer
+    //   ┃ ║   ║ ┃   row_b: sym1 (pin/sou) / numeral (man) / spacer (honor)
+    //   ┃   ║   ┃   row_c: sym2 (pin/sou) / suit char (man) / tile char (honor)
+    //   ┃ ║   ║ ┃   row_d: sym3 (pin/sou) / spacer (man+honor)
+    //   ┃       ┃   row_e: spacer
+    //   ┗━━━━━━━┛
+    //       1        row_key: 4+1+4 = 9 cols
+    let mut row_top: Vec<Span> = Vec::new();
+    let mut row_a:   Vec<Span> = Vec::new();
+    let mut row_b:   Vec<Span> = Vec::new();
+    let mut row_c:   Vec<Span> = Vec::new();
+    let mut row_d:   Vec<Span> = Vec::new();
+    let mut row_e:   Vec<Span> = Vec::new();
+    let mut row_bot: Vec<Span> = Vec::new();
+    let mut row_key: Vec<Span> = Vec::new();
 
     for (i, t) in tiles.iter().enumerate() {
         let is_drawn = drawn_tile.is_some() && i + 1 == tiles.len();
         if is_drawn {
-            for r in [&mut row0, &mut row1, &mut row2, &mut row3, &mut row4, &mut row5] {
+            for r in [&mut row_top, &mut row_a, &mut row_b, &mut row_c,
+                      &mut row_d, &mut row_e, &mut row_bot, &mut row_key] {
                 r.push(Span::raw("  "));
             }
         }
 
         let is_cursor = i == cursor && !player.is_in_riichi();
-        let aka = t.aka;
 
-        let mut style = Style::default().fg(suit_color(t.kind));
-        if aka     { style = style.add_modifier(Modifier::BOLD); }
+        let mut style = Style::default().fg(suit_color(t.kind)).bg(TILE_BG);
+        if t.aka    { style = style.add_modifier(Modifier::BOLD); }
         if is_drawn { style = style.add_modifier(Modifier::UNDERLINED); }
         if is_cursor { style = style.add_modifier(Modifier::REVERSED | Modifier::BOLD); }
 
-        // CJK row: " " + 2-wide char + "  " = 5 inner terminal cols.
-        // ASCII mode: 5 spaces (spacer).
-        let cjk_row = if app.ascii {
-            "┃     ┃".to_string()
+        let (rb, rc, rd) = if app.ascii {
+            let label = if t.aka {
+                match t.kind.index() { 4 => "0m", 13 => "0p", 22 => "0s", _ => t.kind.ascii() }
+            } else {
+                t.kind.ascii()
+            };
+            ("┃       ┃".to_string(),
+             format!("┃ {:<5} ┃", label),
+             "┃       ┃".to_string())
+        } else if t.kind.is_honor() {
+            ("┃       ┃".to_string(),
+             format!("┃  {}   ┃", t.kind.cjk_char()),
+             "┃       ┃".to_string())
+        } else if t.kind.suit() == Suit::Man {
+            (format!("┃  {}   ┃", t.kind.cjk_char()),
+             format!("┃  {}   ┃", suit_char(t.kind)),
+             "┃       ┃".to_string())
         } else {
-            format!("┃ {}  ┃", t.kind.cjk_char())
+            let grid = symbol_grid(t.kind.number());
+            let sym = suit_symbol(t.kind);
+            let make_row = |row: [bool; 3]| -> String {
+                let c = |b: bool| if b { sym } else { ' ' };
+                format!("┃ {} {} {} ┃", c(row[0]), c(row[1]), c(row[2]))
+            };
+            (make_row(grid[0]), make_row(grid[1]), make_row(grid[2]))
         };
 
-        // Label row: " " + 2-char label + "  " = 5 inner terminal cols.
-        let label = if t.aka {
-            match t.kind.index() { 4 => "0m", 13 => "0p", 22 => "0s", _ => t.kind.ascii() }
-        } else {
-            t.kind.ascii()
-        };
-        let label_row = format!("┃ {:<2}  ┃", label);
-
-        row0.push(Span::styled("┏━━━━━┓", style));
-        row1.push(Span::styled("┃     ┃", style));
-        row2.push(Span::styled(cjk_row, style));
-        row3.push(Span::styled(label_row, style));
-        row4.push(Span::styled("┗━━━━━┛", style));
+        row_top.push(Span::styled("┏━━━━━━━┓", style));
+        row_a.push(Span::styled("┃       ┃", style));
+        row_b.push(Span::styled(rb, style));
+        row_c.push(Span::styled(rc, style));
+        row_d.push(Span::styled(rd, style));
+        row_e.push(Span::styled("┃       ┃", style));
+        row_bot.push(Span::styled("┗━━━━━━━┛", style));
 
         let key = key_for_index(i);
         let hint_style = if is_cursor {
@@ -183,19 +230,21 @@ pub fn render_south(f: &mut Frame, app: &App, area: Rect) {
         } else {
             Style::default().fg(Color::DarkGray)
         };
-        row5.push(Span::styled(format!("   {}   ", key), hint_style));
+        row_key.push(Span::styled(format!("    {}    ", key), hint_style));
     }
 
     let meld_str = render_melds(&player.hand.melds, app.ascii);
 
     let lines = vec![
         Line::from(format!("{score_label}{riichi_label}")),
-        Line::from(row0),
-        Line::from(row1),
-        Line::from(row2),
-        Line::from(row3),
-        Line::from(row4),
-        Line::from(row5),
+        Line::from(row_top),
+        Line::from(row_a),
+        Line::from(row_b),
+        Line::from(row_c),
+        Line::from(row_d),
+        Line::from(row_e),
+        Line::from(row_bot),
+        Line::from(row_key),
         Line::from(meld_str),
     ];
 

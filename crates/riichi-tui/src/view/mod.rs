@@ -6,6 +6,8 @@ pub mod table;
 
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
+    style::{Color, Style},
+    widgets::Block,
     Frame,
 };
 
@@ -39,8 +41,12 @@ pub fn back_glyph(ascii: bool) -> &'static str {
 
 // ── Root render ───────────────────────────────────────────────────────────────
 
+const FELT: Color = Color::Rgb(35, 105, 55);
+
 pub fn render(f: &mut Frame, app: &App) {
     let area = f.area();
+
+    f.render_widget(Block::default().style(Style::default().bg(FELT)), area);
 
     // Outer vertical split: north | middle | south | log
     let rows = Layout::default()
@@ -48,7 +54,7 @@ pub fn render(f: &mut Frame, app: &App) {
         .constraints([
             Constraint::Length(5),  // North player
             Constraint::Min(8),     // Middle row (west + center + east)
-            Constraint::Length(11), // South player (human) — big multi-line tile faces
+            Constraint::Length(12), // South player (human) — big multi-line tile faces
             Constraint::Length(4),  // Log / prompt
         ])
         .split(area);
